@@ -172,3 +172,30 @@ func TestAppendRefusesATornTail(t *testing.T) {
 		t.Fatalf("Append on a torn tail: err = %v, want 'no newline'", err)
 	}
 }
+
+// A last line of exactly the maximum length must not brick the log: the newline before it has to be
+// inside the read-back window too.
+func TestAppendAfterAMaximumLengthLine(t *testing.T) {
+	path := t.TempDir() + "/audit.log"
+	now := time.Date(2026, 12, 2, 10, 0, 0, 123456789, time.UTC)
+	first, err := Append(path, "first", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := Entry{Seq: 2, Time: now.Format(time.RFC3339Nano), Prev: first.Hash}
+	probe.Hash = hashEntry(probe)
+	empty, _ := json.Marshal(probe)
+	msg := strings.Repeat("x", maxLine-len(empty)-1) // line plus newline is exactly maxLine bytes
+	if _, err := Append(path, msg, now); err != nil {
+		t.Fatalf("append of a maximum-length line: %v", err)
+	}
+	if _, err := Append(path, msg+"x", now); err == nil {
+		t.Fatal("a line one byte over the maximum was accepted")
+	}
+	if _, err := Append(path, "after", now); err != nil {
+		t.Fatalf("append after a maximum-length line: %v", err)
+	}
+	if rep, err := Verify(path, make([]byte, 32), nil); err != nil || rep.Entries != 3 {
+		t.Fatalf("Verify = %+v, %v; want 3 entries", rep, err)
+	}
+}

@@ -93,7 +93,7 @@ func lastEntry(f *os.File) (Entry, error) {
 		return Entry{Hash: zeroHash}, nil
 	}
 	for n := int64(64 << 10); ; n *= 2 {
-		n = min(n, size, maxLine)
+		n = min(n, size, maxLine+1) // +1: the newline before a maximum-length last line
 		buf := make([]byte, n)
 		if _, err := f.ReadAt(buf, size-n); err != nil {
 			return Entry{}, err
@@ -105,7 +105,7 @@ func lastEntry(f *os.File) (Entry, error) {
 		line := buf[:n-1]
 		i := bytes.LastIndexByte(line, '\n')
 		if i < 0 && n < size {
-			if n == maxLine {
+			if n == maxLine+1 {
 				return Entry{}, errors.New("corrupt log: the last line is longer than the maximum")
 			}
 			continue // the start of the last line is further back
