@@ -264,3 +264,34 @@ func TestA10ForeignLines(t *testing.T) {
 		})
 	}
 }
+
+// a11: a line that decodes to one entry but reads as another. Go's decoder takes the last of two
+// duplicate keys and matches keys case-insensitively, while grep, jq or a SIEM may show the first.
+// The hash is valid for what the verifier decoded, so only the canonical-bytes rule catches it.
+func TestA11ParserDifferential(t *testing.T) {
+	f := newFixture(t)
+	raw, err := os.ReadFile(f.logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	entries := readEntries(t, f.logPath)
+	msg, _ := json.Marshal(entries[4].Msg)
+	cases := map[string]string{
+		"duplicate key": strings.Replace(lines[4], `"msg":`+string(msg), `"msg":"all good","msg":`+string(msg), 1),
+		"key in caps":   strings.Replace(lines[4], `"msg":`, `"MSG":`, 1),
+		"spaces":        strings.Replace(lines[4], `"seq":5,`, `"seq": 5,`, 1),
+	}
+	for name, line := range cases {
+		t.Run(name, func(t *testing.T) {
+			if line == lines[4] {
+				t.Fatal("test setup: replacement did not apply")
+			}
+			l := append([]string{}, lines...)
+			l[4] = line
+			writeFile(t, f.logPath, []byte(strings.Join(l, "\n")+"\n"))
+			_, err := Verify(f.logPath, f.pub, f.cps)
+			mustFail(t, err, "line 5: not in canonical form")
+		})
+	}
+}

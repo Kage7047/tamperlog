@@ -51,6 +51,7 @@ Each attack is a test in `attack_test.go`. "Chain alone" is `Verify` with no che
 | a08 attacker has the signing key, rechains, signs new checkpoints | missed | caught against the witness's copies; the attacker's own checkpoints pass |
 | a09 duplicated or skipped seq | caught | caught |
 | a10 unknown JSON field, or a non-JSON line | caught | caught |
+| a11 a line that reads as one message but hashes as another (duplicate key, key in caps, extra spaces) | caught: lines must be byte-for-byte canonical JSON | caught |
 
 Rechaining makes the log internally consistent, so a chain alone cannot see it. The witness's checkpoints pin the hashes at fixed seqs, and a rewrite changes those hashes or makes the log too short.
 

@@ -2,8 +2,10 @@ package tamperlog
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -37,6 +39,11 @@ func Verify(logPath string, pub ed25519.PublicKey, cps []Checkpoint) (Report, er
 		var e Entry
 		if err := strictDecode(sc.Bytes(), &e); err != nil {
 			return rep, fmt.Errorf("line %d: %w", line, err)
+		}
+		// The hash covers the decoded entry, so the bytes must be exactly its encoding: no duplicate keys,
+		// no case variants, no extra spaces. Otherwise grep or a SIEM could show a message the hash never covered.
+		if canon, _ := json.Marshal(e); !bytes.Equal(canon, sc.Bytes()) {
+			return rep, fmt.Errorf("line %d: not in canonical form", line)
 		}
 		switch {
 		case e.Seq != int64(line):
