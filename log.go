@@ -3,13 +3,12 @@
 package tamperlog
 
 import (
-	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"syscall"
 	"time"
@@ -82,18 +81,39 @@ func Append(path, msg string, now time.Time) (Entry, error) {
 	return e, nil
 }
 
-// lastEntry returns the last entry in r, or a zero Entry with Hash set to zeroHash if r is empty.
-// shortcut: scans the whole log to find the tail; seek from the end once logs pass ~100 MB
-func lastEntry(r io.Reader) (Entry, error) {
-	last := Entry{Hash: zeroHash}
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
-	for sc.Scan() {
+// lastEntry returns the last entry of the log, or a zero Entry with Hash set to zeroHash if it is empty.
+// It reads backwards from the end, so an append costs the same on a 10-line log and a 10 GB one.
+func lastEntry(f *os.File) (Entry, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return Entry{}, err
+	}
+	size := info.Size()
+	if size == 0 {
+		return Entry{Hash: zeroHash}, nil
+	}
+	for n := int64(64 << 10); ; n *= 2 {
+		n = min(n, size, maxLine+1) // +1: the newline before a maximum-length last line
+		buf := make([]byte, n)
+		if _, err := f.ReadAt(buf, size-n); err != nil {
+			return Entry{}, err
+		}
+		if buf[n-1] != '\n' {
+			// a crash mid-write, or tampering: either way the chain cannot be extended
+			return Entry{}, errors.New("corrupt log: the last line has no newline")
+		}
+		line := buf[:n-1]
+		i := bytes.LastIndexByte(line, '\n')
+		if i < 0 && n < size {
+			if n == maxLine+1 {
+				return Entry{}, errors.New("corrupt log: the last line is longer than the maximum")
+			}
+			continue // the start of the last line is further back
+		}
 		var e Entry
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+		if err := json.Unmarshal(line[i+1:], &e); err != nil {
 			return Entry{}, fmt.Errorf("corrupt log: %w", err)
 		}
-		last = e
+		return e, nil
 	}
-	return last, sc.Err()
 }

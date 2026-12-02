@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -137,5 +138,64 @@ func TestKeygenRefusesOverwrite(t *testing.T) {
 	}
 	if err := GenerateKey(path); err == nil {
 		t.Fatal("GenerateKey overwrote an existing key")
+	}
+}
+
+// A message longer than the first 64 KiB read-back window: the tail search has to widen.
+func TestAppendAfterALongLine(t *testing.T) {
+	path := t.TempDir() + "/audit.log"
+	if _, err := Append(path, strings.Repeat("x", 200<<10), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Append(path, "after", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Verify(path, make([]byte, 32), nil)
+	if err != nil || rep.Entries != 2 {
+		t.Fatalf("Verify = %+v, %v; want 2 entries", rep, err)
+	}
+}
+
+// A torn last line (a crash mid-write) stops appends instead of extending a chain from a guess.
+func TestAppendRefusesATornTail(t *testing.T) {
+	path := t.TempDir() + "/audit.log"
+	if _, err := Append(path, "one", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"seq":2,"time":"`)
+	f.Close()
+	if _, err := Append(path, "two", time.Now()); err == nil || !strings.Contains(err.Error(), "no newline") {
+		t.Fatalf("Append on a torn tail: err = %v, want 'no newline'", err)
+	}
+}
+
+// A last line of exactly the maximum length must not brick the log: the newline before it has to be
+// inside the read-back window too.
+func TestAppendAfterAMaximumLengthLine(t *testing.T) {
+	path := t.TempDir() + "/audit.log"
+	now := time.Date(2026, 12, 2, 10, 0, 0, 123456789, time.UTC)
+	first, err := Append(path, "first", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := Entry{Seq: 2, Time: now.Format(time.RFC3339Nano), Prev: first.Hash}
+	probe.Hash = hashEntry(probe)
+	empty, _ := json.Marshal(probe)
+	msg := strings.Repeat("x", maxLine-len(empty)-1) // line plus newline is exactly maxLine bytes
+	if _, err := Append(path, msg, now); err != nil {
+		t.Fatalf("append of a maximum-length line: %v", err)
+	}
+	if _, err := Append(path, msg+"x", now); err == nil {
+		t.Fatal("a line one byte over the maximum was accepted")
+	}
+	if _, err := Append(path, "after", now); err != nil {
+		t.Fatalf("append after a maximum-length line: %v", err)
+	}
+	if rep, err := Verify(path, make([]byte, 32), nil); err != nil || rep.Entries != 3 {
+		t.Fatalf("Verify = %+v, %v; want 3 entries", rep, err)
 	}
 }
