@@ -1,0 +1,4 @@
+# binaries only; anchored so cmd/tamperlog/ stays tracked
+/tamperlog
+/cmd/tamperlog/tamperlog
+*.exe
