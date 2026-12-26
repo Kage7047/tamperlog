@@ -1,5 +1,7 @@
 # tamperlog
 
+[![ci](https://github.com/Kage7047/tamperlog/actions/workflows/ci.yml/badge.svg)](https://github.com/Kage7047/tamperlog/actions/workflows/ci.yml)
+
 An append-only audit log in Go that detects tampering: each entry is hash-chained to the previous one, and the writer ships ed25519-signed checkpoints to a separate witness host. The tests are attacks that show what a hash chain alone catches, what only the witness's checkpoints catch, and the gap that remains.
 
 ## Quickstart
